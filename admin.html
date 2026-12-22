@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Admin Dashboard - Birthday Survey</title>
-    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
     <style>
         * { box-sizing: border-box; margin: 0; padding: 0; }
         body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #f5f6fa; min-height: 100vh; }
@@ -22,7 +22,6 @@
         .setup-panel code { background: #ffeaa7; padding: 2px 6px; border-radius: 4px; }
         .setup-row { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; align-items: center; }
         .setup-row input { flex: 1; min-width: 200px; padding: 10px 12px; border: 2px solid #e1e5e9; border-radius: 8px; font-family: monospace; font-size: 0.9rem; }
-        .setup-row input[type="password"] { font-family: monospace; }
         .stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 20px; margin-bottom: 30px; }
         .stat-card { background: white; border-radius: 16px; padding: 24px; box-shadow: 0 4px 20px rgba(0,0,0,0.08); text-align: center; border-left: 4px solid #667eea; }
         .stat-value { font-size: 2.5rem; font-weight: 700; color: #333; line-height: 1; }
@@ -63,20 +62,18 @@
         <h1>🎂 Admin Dashboard</h1>
         <div class="header-actions">
             <a href="index.html" target="_blank" class="btn btn-secondary">View Survey</a>
-            <button class="btn btn-primary" onclick="loadResponses()">🔄 Refresh</button>
+            <button class="btn btn-primary" onclick="location.reload()">Clear dashboard</button>
         </div>
     </div>
 
     <div class="container">
-        <div class="setup-panel" id="setupPanel" style="display:none;">
-            <h3>⚙️ GitHub Configuration</h3>
-            <p>Enter your GitHub Personal Access Token (<code>repo</code> scope) to load responses from Issues. Stored in localStorage.</p>
+        <div class="setup-panel">
+            <h3>Import responses</h3>
+            <p>Select the text files shared by guests. You can also import the Markdown body of an older GitHub response. Files stay in this tab until you reload.</p>
             <div class="setup-row">
-                <input type="text" id="ownerInput" placeholder="GitHub Owner (username)" value="Somethinglikeu-hub">
-                <input type="text" id="repoInput" placeholder="Repo Name" value="birthday-survey-data">
-                <input type="password" id="tokenInput" placeholder="Personal Access Token (repo scope)">
-                <button class="btn btn-primary" onclick="saveConfig()">Save Config</button>
+                <input type="file" id="files" multiple accept=".txt,.md" aria-label="Response files" onchange="loadResponses(this)">
             </div>
+            <p id="importStatus" role="status"></p>
         </div>
 
         <div class="stats-grid">
@@ -104,37 +101,12 @@
                 <span>📋 All Responses</span>
                 <button class="btn btn-secondary" style="padding: 8px 16px; font-size: 0.8rem;" onclick="exportCSV()">📥 Export CSV</button>
             </div>
-            <div id="responsesTable"><div class="loading">Click Refresh to load responses...</div></div>
+            <div id="responsesTable"><div class="loading">Select response files above.</div></div>
         </div>
     </div>
 
     <script>
-        // Config from localStorage
-        let GITHUB_OWNER = localStorage.getItem('gh_owner') || 'Somethinglikeu-hub';
-        let GITHUB_REPO = localStorage.getItem('gh_repo') || 'birthday-survey-data';
-        let GITHUB_TOKEN = localStorage.getItem('gh_token') || '';
-        // HARDCODED TOKEN FOR AUTO-LOAD (admin doesn't need to enter token)
-        const HARDCODED_ADMIN_TOKEN = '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';
-        if (HARDCODED_ADMIN_TOKEN && HARDCODED_ADMIN_TOKEN !== 'REPLACE_ME') {
-            GITHUB_TOKEN = HARDCODED_ADMIN_TOKEN;
-        }
-        const GITHUB_LABEL = 'survey-response';
-
-        document.getElementById('ownerInput').value = GITHUB_OWNER;
-        document.getElementById('repoInput').value = GITHUB_REPO;
-        document.getElementById('tokenInput').value = GITHUB_TOKEN;
-
-        function saveConfig() {
-            GITHUB_OWNER = document.getElementById('ownerInput').value.trim();
-            GITHUB_REPO = document.getElementById('repoInput').value.trim();
-            GITHUB_TOKEN = document.getElementById('tokenInput').value.trim();
-            localStorage.setItem('gh_owner', GITHUB_OWNER);
-            localStorage.setItem('gh_repo', GITHUB_REPO);
-            localStorage.setItem('gh_token', GITHUB_TOKEN);
-            alert('Config saved! Clicking Refresh will now load data.');
-        }
-
-        let allResponses = [];
+        const allResponses = [];
         const charts = {};
 
         const questionLabels = {
@@ -143,68 +115,67 @@
             q8: 'One word', q9: 'Attendance (1-5)', q10: 'Birthday message'
         };
 
-        const questionKeys = ['q3','q4','q5','q6','q7','q8','q9'];
-
-        async function loadResponses() {
-            const container = document.getElementById('responsesTable');
-            container.innerHTML = '<div class="loading">Loading from GitHub Issues...</div>';
-
-            if (!GITHUB_TOKEN) {
-                container.innerHTML = '<div class="empty-state"><div class="empty-state-icon">🔑</div><p>Enter your GitHub token in the config panel above, then click Refresh.</p></div>';
-                return;
-            }
-
+        async function loadResponses(input) {
+            const status = document.getElementById('importStatus');
+            const existing = new Set(allResponses.map(row => JSON.stringify(row)));
+            let added = 0, skipped = 0;
+            input.disabled = true;
             try {
-                let allIssues = [];
-                let page = 1;
-                const perPage = 100;
-
-                while (true) {
-                    const url = `https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/issues?labels=${GITHUB_LABEL}&state=all&per_page=${perPage}&page=${page}&sort=created&direction=desc`;
-                    const resp = await fetch(url, {
-                        headers: { 'Authorization': `token ${GITHUB_TOKEN}`, 'Accept': 'application/vnd.github.v3+json' }
-                    });
-                    if (!resp.ok) {
-                        const err = await resp.json();
-                        throw new Error(err.message || `HTTP ${resp.status}: Check repo name, token permissions, and label.`);
+                for (const file of Array.from(input.files)) {
+                    try {
+                        if (file.size > 1024 * 1024) throw new Error('File too large');
+                        const row = parseIssueBody(await file.text(), new Date(file.lastModified).toISOString());
+                        const key = JSON.stringify(row);
+                        if (existing.has(key)) { skipped++; continue; }
+                        existing.add(key);
+                        allResponses.push(row);
+                        added++;
+                    } catch {
+                        skipped++;
                     }
-                    const issues = await resp.json();
-                    if (issues.length === 0) break;
-                    allIssues = allIssues.concat(issues);
-                    if (issues.length < perPage) break;
-                    page++;
                 }
-
-                allResponses = allIssues.map(issue => parseIssueBody(issue.body, issue.created_at));
+                status.textContent = `Added ${added}. Skipped ${skipped} duplicate or unreadable files.`;
                 renderAll();
-            } catch (err) {
-                console.error(err);
-                document.getElementById('responsesTable').innerHTML = 
-                    `<div class="empty-state"><div class="empty-state-icon">⚠️</div><p>Error: ${err.message}</p><p><small>Make sure the repo exists, token has <code>repo</code> scope, and issues have the label "${GITHUB_LABEL}".</small></p></div>`;
+            } finally {
+                input.disabled = false;
+                input.value = '';
             }
         }
 
         function parseIssueBody(body, createdAt) {
-            const data = { submittedAt: createdAt };
-            const lines = body.split('\n');
-            lines.forEach(line => {
-                const match = line.match(/^\*\*(.+?):\*\*\s*(.*)$/);
-                if (match) {
-                    const key = match[1].toLowerCase().replace(/[^a-z0-9]/g, '');
-                    const fieldMap = {
-                        'name': 'q1', 'email': 'q2', 'how met': 'q3', 'favorite memory': 'q4',
-                        'importance (1-5)': 'q5', 'admired quality': 'q6', 'preferred gift': 'q7',
-                        'one word': 'q8', 'attendance (1-5)': 'q9', 'message': 'q10'
-                    };
-                    if (fieldMap[key]) data[fieldMap[key]] = match[2].trim();
-                }
+            const normalized = body.replace(/\r\n?/g, '\n').trim();
+            const timestamp = normalized.match(/\n\*Submitted: ([^\n]+)\*$/);
+            const data = { submittedAt: timestamp ? timestamp[1] : createdAt };
+            if (!Number.isFinite(Date.parse(data.submittedAt))) throw new Error('Invalid date');
+            const labels = ['Name', 'Email', 'How met', 'Favorite memory', 'Importance (1-5)',
+                'Admired quality', 'Preferred gift', 'One word', 'Attendance (1-5)', 'Message'];
+            const lines = normalized.slice(0, timestamp?.index ?? normalized.length).trim().split('\n');
+            const first = lines.findIndex(line => line.startsWith('**Name:**'));
+            if (first < 0) throw new Error('Unrecognized response');
+            labels.forEach((label, i) => {
+                const prefix = `**${label}:**`;
+                const line = i === 9 ? lines.slice(first + i).join('\n') : lines[first + i];
+                if (!line?.startsWith(prefix)) throw new Error('Missing field');
+                data['q' + (i + 1)] = line.slice(prefix.length).trim();
             });
             return data;
         }
 
+        function escapeHtml(value) {
+            return String(value ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;')
+                .replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&#39;');
+        }
+
+        function csvCell(value) {
+            const text = String(value ?? '');
+            const prefix = /^\s*[=+@-]/.test(text) ? "'" : '';
+            return '"' + prefix + text.replaceAll('"', '""') + '"';
+        }
+
         function renderAll() {
             renderStats();
-            renderCharts();
+            if (typeof Chart === 'function') renderCharts();
+            else document.querySelector('.charts-grid').hidden = true;
             renderQuestionDetails();
             renderTable();
         }
@@ -232,7 +203,7 @@
         }
 
         function getDistribution(field) {
-            const dist = {};
+            const dist = Object.create(null);
             allResponses.forEach(r => { const val = r[field]; if (val) dist[val] = (dist[val] || 0) + 1; });
             return dist;
         }
@@ -283,7 +254,7 @@
                 Object.entries(dist).sort((a,b) => b[1] - a[1]).forEach(([answer, count]) => {
                     const pct = ((count/total)*100).toFixed(1);
                     const display = answer.length > 30 ? answer.substring(0,30)+'...' : answer;
-                    barsHtml += `<div class="answer-bar"><span class="answer-label" title="${answer}">${display}</span><div class="answer-bar-container"><div class="answer-bar-fill" style="width: ${pct}%"></div></div><span class="answer-count">${count}</span><span class="answer-percent">${pct}%</span></div>`;
+                    barsHtml += `<div class="answer-bar"><span class="answer-label" title="${escapeHtml(answer)}">${escapeHtml(display)}</span><div class="answer-bar-container"><div class="answer-bar-fill" style="width: ${pct}%"></div></div><span class="answer-count">${count}</span><span class="answer-percent">${pct}%</span></div>`;
                 });
                 detail.innerHTML = `<h3>${label}</h3><div class="answer-distribution">${barsHtml}</div>`;
                 container.appendChild(detail);
@@ -300,7 +271,8 @@
             let html = `<table><thead><tr><th>Time</th><th>Name</th><th>Email</th><th>Met via</th><th>Memory</th><th>Importance</th><th>Quality</th><th>Gift</th><th>One Word</th><th>Attendance</th><th>Message</th></tr></thead><tbody>`;
             allResponses.forEach(r => {
                 const time = r.submittedAt ? new Date(r.submittedAt).toLocaleString() : 'Unknown';
-                html += `<tr><td>${time}</td><td>${r.q1||''}</td><td>${r.q2||''}</td><td>${r.q3||''}</td><td>${r.q4||''}</td><td>${r.q5||''}</td><td>${r.q6||''}</td><td>${r.q7||''}</td><td>${r.q8||''}</td><td>${r.q9||''}</td><td>${(r.q10||'').substring(0,50)}${(r.q10||'').length>50?'...':''}</td></tr>`;
+                const cells = [time, r.q1, r.q2, r.q3, r.q4, r.q5, r.q6, r.q7, r.q8, r.q9, r.q10];
+                html += '<tr>' + cells.map(value => '<td>' + escapeHtml(value) + '</td>').join('') + '</tr>';
             });
             html += '</tbody></table>';
             container.innerHTML = html;
@@ -311,18 +283,16 @@
             const headers = ['Time','Name','Email','Met via','Memory','Importance','Quality','Gift','One Word','Attendance','Message'];
             const rows = allResponses.map(r => [
                 r.submittedAt ? new Date(r.submittedAt).toISOString() : '',
-                r.q1||'', r.q2||'', r.q3||'', r.q4||'', r.q5||'', r.q6||'', r.q7||'', r.q8||'', r.q9||'', (r.q10||'').replace(/"/g,'""')
+                r.q1||'', r.q2||'', r.q3||'', r.q4||'', r.q5||'', r.q6||'', r.q7||'', r.q8||'', r.q9||'', r.q10||''
             ]);
-            const csv = [headers, ...rows].map(r => r.map(v => `"${v}"`).join(',')).join('\n');
+            const csv = [headers, ...rows].map(r => r.map(csvCell).join(',')).join('\n');
             const blob = new Blob([csv], { type: 'text/csv' });
             const url = URL.createObjectURL(blob);
             const a = document.createElement('a');
             a.href = url; a.download = `survey-responses-${new Date().toISOString().split('T')[0]}.csv`;
-            a.click(); URL.revokeObjectURL(url);
+            a.click(); setTimeout(() => URL.revokeObjectURL(url), 30000);
         }
 
-        // Auto-load if token exists
-        if (GITHUB_TOKEN) loadResponses();
     </script>
 </body>
 </html>

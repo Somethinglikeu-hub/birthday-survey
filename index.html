@@ -4,7 +4,6 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Birthday Survey</title>
-    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <style>
         * { box-sizing: border-box; margin: 0; padding: 0; }
         body {
@@ -44,7 +43,6 @@
         .rating-stars input { display: none; }
         .rating-stars label { font-size: 2rem; color: #ddd; cursor: pointer; transition: transform 0.2s; }
         .rating-stars label:hover, .rating-stars label.selected { color: #f39c12; transform: scale(1.2); }
-        .rating-stars input:checked ~ label { color: #f39c12; }
         .submit-btn { width: 100%; padding: 15px; background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: white; border: none; border-radius: 10px; font-size: 1.1rem; font-weight: 600; cursor: pointer; transition: transform 0.2s, box-shadow 0.2s; margin-top: 10px; }
         .submit-btn:hover { transform: translateY(-2px); box-shadow: 0 10px 30px rgba(102, 126, 234, 0.4); }
         .submit-btn:disabled { opacity: 0.6; cursor: not-allowed; transform: none; }
@@ -59,27 +57,19 @@
     <div class="container">
         <div class="progress-bar"><div class="progress-fill" id="progressFill"></div></div>
         <h1>🎉 Birthday Survey</h1>
-        <p class="subtitle">Help us celebrate! Answer 10 fun questions.</p>
+        <p class="subtitle">Answer 10 questions, then download your answers and send the file privately to the host.</p>
 
         <div id="surveyForm">
             <div class="error-message" id="errorMsg"></div>
         </div>
 
-        <div class="success-message" id="successMsg">
+        <div class="success-message" id="successMsg" role="status">
             <h2>🎉 Thanks for participating!</h2>
-            <p>Your response has been recorded.</p>
+            <p>Send the downloaded file privately to the host. It contains your name and email. This page does not upload anything.</p>
         </div>
     </div>
 
     <script>
-        // ===== CONFIG =====
-        const GITHUB_OWNER = 'Somethinglikeu-hub';
-        const GITHUB_REPO = 'birthday-survey-data';
-        const GITHUB_LABEL = 'survey-response';
-        // REAL TOKEN (not masked):
-        const HARDCODED_TOKEN = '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';
-        // ===================
-
         const questions = [
             { id: 'q1', type: 'text', label: 'What is your name?', required: true, placeholder: 'Enter your name' },
             { id: 'q2', type: 'email', label: 'What is your email?', required: true, placeholder: 'you@example.com' },
@@ -95,6 +85,9 @@
 
         function renderSurvey() {
             const form = document.getElementById('surveyForm');
+            form.addEventListener('input', () => {
+                document.getElementById('successMsg').style.display = 'none';
+            });
             const errorMsg = document.getElementById('errorMsg');
 
             questions.forEach((q, index) => {
@@ -127,7 +120,7 @@
             const submitBtn = document.createElement('button');
             submitBtn.className = 'submit-btn';
             submitBtn.id = 'submitBtn';
-            submitBtn.textContent = 'Submit Survey';
+            submitBtn.textContent = 'Download my answers';
             submitBtn.onclick = submitSurvey;
             form.appendChild(submitBtn);
 
@@ -164,17 +157,17 @@
             let filled = 0;
             questions.forEach(q => {
                 const el = document.getElementById(q.id);
-                if (!el) return;
                 if (q.type === 'radio' || q.type === 'rating') {
                     const checked = document.querySelector(`input[name="${q.id}"]:checked`);
                     if (checked) filled++;
-                } else if (el.value.trim()) filled++;
+                } else if (el?.value.trim()) filled++;
             });
             document.getElementById('progressFill').style.width = (filled / questions.length * 100) + '%';
         }
 
-        async function submitSurvey() {
-            const btn = document.getElementById('submitBtn');
+        function submitSurvey() {
+            const email = document.getElementById('q2');
+            if (!email.reportValidity()) return;
             const errorMsg = document.getElementById('errorMsg');
 
             let valid = true;
@@ -196,10 +189,7 @@
                 return;
             }
 
-            btn.disabled = true;
-            btn.textContent = 'Submitting...';
             errorMsg.style.display = 'none';
-
             try {
                 const body = [
                     '## 🎂 Birthday Survey Response',
@@ -218,31 +208,16 @@
                     `*Submitted: ${new Date().toISOString()}*`
                 ].join('\n');
 
-                const title = `Survey: ${answers.q1} - ${new Date().toLocaleDateString()}`;
-
-                const resp = await fetch(`https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/issues`, {
-                    method: 'POST',
-                    headers: {
-                        'Authorization': `token ${HARDCODED_TOKEN}`,
-                        'Accept': 'application/vnd.github.v3+json',
-                        'Content-Type': 'application/json'
-                    },
-                    body: JSON.stringify({ title, body, labels: [GITHUB_LABEL] })
-                });
-
-                if (!resp.ok) {
-                    const err = await resp.json();
-                    throw new Error(err.message || `HTTP ${resp.status}`);
-                }
-
-                document.getElementById('surveyForm').style.display = 'none';
+                const link = document.createElement('a');
+                const url = URL.createObjectURL(new Blob([body], { type: 'text/plain;charset=utf-8' }));
+                link.href = url;
+                link.download = 'birthday-response-' + Date.now() + '.txt';
+                link.click();
+                setTimeout(() => URL.revokeObjectURL(url), 30000);
                 document.getElementById('successMsg').style.display = 'block';
-            } catch (err) {
-                errorMsg.textContent = 'Error submitting. Try again later.';
+            } catch {
+                errorMsg.textContent = 'Could not download the response. Please try another browser.';
                 errorMsg.style.display = 'block';
-                btn.disabled = false;
-                btn.textContent = 'Submit Survey';
-                console.error(err);
             }
         }
 
