@@ -1,82 +1,33 @@
-# Birthday Survey System (GitHub-Only)
+# Birthday Survey
 
-A complete survey system with a public survey form and an admin dashboard with real-time charts. **No Firebase, no external services** — uses GitHub Issues in a private repo as the database.
+A survey page for guests and a results page for the host. Both are static files, so GitHub Pages can serve them. Nothing is uploaded: each guest downloads their answers as a file and sends it to the host.
 
 ## Features
 
-- **Public Survey** (`index.html`) - 10 questions, beautiful UI, progress tracking
-- **Admin Dashboard** (`admin.html`) - Statistics, charts, response table, CSV export
-- **100% GitHub Native** - Stores responses as Issues in a private GitHub repo
-- **No Server, No Firebase** - Runs entirely on GitHub Pages
-- **Free Forever** - Uses GitHub's free tier (unlimited private repos, Issues API)
+- **Survey** (`index.html`): 10 questions with progress tracking
+- **Results** (`admin.html`): statistics, charts, response table, CSV export
+- **No server, no accounts, no tokens**
 
-## Quick Setup
+## Setup
 
-### 1. Create a Private Repo for Data
-1. Go to GitHub → New Repository
-2. Name: `birthday-survey-data` (or whatever you prefer)
-3. **Private** ✓
-4. Initialize with README ✓
-5. Create repository
+1. Push this repo to GitHub.
+2. Go to Settings → Pages and choose "Deploy from a branch", branch `master`, folder `/ (root)`.
+3. The survey is at `https://YOUR_USERNAME.github.io/REPO_NAME/`, the results page at `https://YOUR_USERNAME.github.io/REPO_NAME/admin.html`.
 
-### 2. Create a Personal Access Token
-1. GitHub Settings → Developer settings → Personal access tokens → Tokens (classic)
-2. Generate new token (classic)
-3. Name: "Birthday Survey"
-4. Expiration: 90 days (or longer)
-5. Scopes: **`repo`** (full control of private repositories)
-6. Generate → **Copy the token immediately** (you won't see it again)
+## Use
 
-### 3. Configure the Survey
-Edit `index.html` - update these constants at the top of the script:
-```javascript
-const GITHUB_OWNER = 'YOUR_GITHUB_USERNAME';
-const GITHUB_REPO = 'birthday-survey-data';  // Your private repo name
-const GITHUB_LABEL = 'survey-response';       // Label for survey issues
-```
+1. Guests open the survey, answer, and download their response file.
+2. They send the file to the host privately, for example by message or email.
+3. The host opens `admin.html` and selects all received files at once.
 
-### 4. Deploy to GitHub Pages
-1. Push this repo to GitHub (public or private)
-2. Go to Settings → Pages
-3. Source: "Deploy from a branch" → Branch: `main` → Folder: `/ (root)`
-4. Your survey will be at: `https://YOUR_USERNAME.github.io/REPO_NAME/`
-5. Admin dashboard at: `https://YOUR_USERNAME.github.io/REPO_NAME/admin.html`
+The results page keeps the files only in the open tab. After a reload, select them again, or export a CSV first.
 
-### 5. Use It
-- **Guests**: Open the survey link, enter their GitHub token (or you can pre-fill it), answer questions, submit
-- **Admin**: Open admin.html, enter your GitHub token in the config panel, click Refresh → see live charts!
+Older responses stored as GitHub Issues can still be read: save the issue text as a `.md` file and select it together with the others.
 
-## How It Works
+## Privacy
 
-| Component | Technology |
-|-----------|------------|
-| Survey Form | GitHub Pages (static HTML) |
-| Data Storage | GitHub Issues (in private repo) |
-| Admin Dashboard | GitHub Pages + GitHub Issues API |
-| Charts | Chart.js (client-side) |
-| Auth | Personal Access Token (stored in browser localStorage) |
-
-## Security Notes
-
-- **Tokens are stored in browser localStorage only** — never sent to any server except GitHub API
-- **Private repo** — only people with the token can read/write
-- **Token scope: `repo`** — allows reading/writing issues in private repos
-- **For guests**: They need a GitHub account and token. For a birthday party, you can:
-  - Pre-create a token with limited scope and share it (less secure)
-  - Or have guests submit and you collect responses manually
-  - Or use the "pre-filled token" approach below
-
-## Simpler Guest Access (Optional)
-
-If you don't want guests to create tokens, edit `index.html` and hardcode a token:
-
-```javascript
-// In index.html, replace the token input logic:
-let githubToken = 'YOUR_TOKEN_HERE';  // Hardcoded token
-// Remove or hide the token input field
-```
-
-Then only you (admin) need a token for the dashboard.
+- Response files contain the guest's name and email. Ask guests to send them privately.
+- **Never put a GitHub token in these pages.** Everyone who opens the page can read it. Earlier versions did, and the old token stays visible in the Git history, so it must be revoked at <https://github.com/settings/tokens>.
 
 ## Customizing Questions
 
@@ -115,19 +66,9 @@ python -m http.server 8000
 
 Open `http://localhost:8000` and `http://localhost:8000/admin.html`
 
-## Cost
+## Tech
 
-- **GitHub Pages**: Free for public repos, free for private repos on GitHub Pro/Team/Enterprise
-- **GitHub Issues API**: Free (5000 requests/hour per token)
-- **Total**: $0/month
-
-## Tech Stack
-
-- **Frontend**: Vanilla HTML/CSS/JS (no build step)
-- **Charts**: Chart.js via CDN
-- **Database**: GitHub Issues (via REST API)
-- **Hosting**: GitHub Pages
-- **Auth**: GitHub Personal Access Token (classic)
+Plain HTML, CSS and JavaScript without a build step. Charts use Chart.js from a CDN.
 
 ## License
 
